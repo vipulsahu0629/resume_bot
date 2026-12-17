@@ -152,7 +152,12 @@ class Doc:
         if org:
             self.para(org, x, w, st["of"], st["osz"], st["oc"], st["osz"] + 4)
             self.y -= 3
-        for b in bullets:
+        self.bullets(bullets, x, w)
+        self.y -= 9
+
+    def bullets(self, items, x, w):
+        st, c = self.st, self.c
+        for b in items:
             for i, ln in enumerate(wrap(b, st["bf"], st["bsz"], w - 12)):
                 self.need(st["lead"])
                 if i == 0:
@@ -160,50 +165,98 @@ class Doc:
                     c.circle(x + 3, self.y - st["bsz"] * 0.45, 1.7, stroke=0, fill=1)
                 self.text(x + 12, self.y - st["bsz"], ln, st["bf"], st["bsz"], st["bc"])
                 self.y -= st["lead"]
-        self.y -= 9
+
+    def kv_rows(self, rows, x, w, label_w=122):
+        st = self.st
+        for k, v in rows:
+            lines = wrap(v, st["bf"], st["bsz"], w - label_w)
+            self.need(st["lead"] * len(lines))
+            self.text(x, self.y - st["bsz"], k, "SansB", st["bsz"], st["tc"])
+            for ln in lines:
+                self.text(x + label_w, self.y - st["bsz"], ln, st["bf"], st["bsz"], st["bc"])
+                self.y -= st["lead"]
+
+
+RES_TITLES = {"profile": "Profile", "skills": "Skills", "exp": "Experience", "projects": "Projects",
+              "edu": "Education", "langs": "Languages"}
+CV_TITLES = {"profile": "Career Objective", "edu": "Academic Qualification", "exp": "Work Experience",
+             "projects": "Projects", "skills": "Skills", "achievements": "Achievements & Certifications",
+             "hobbies": "Hobbies & Interests", "personal": "Personal Details"}
+
+
+def spaced(s):
+    return "   ".join(" ".join(w) for w in s.split())
 
 
 def main_sections(doc, d, x, w, secs, doc_type):
-    if "profile" in secs and d.get("summary"):
-        doc.heading("Profile", x, w)
-        doc.para(d["summary"], x, w)
-        doc.y -= 12
-    if "skills" in secs and d.get("skills"):
-        doc.heading("Skills", x, w)
-        doc.para("  |  ".join(d["skills"]), x, w)
-        doc.y -= 12
-    if "exp" in secs and d.get("exp"):
-        doc.heading("Experience", x, w)
-        for e in d["exp"]:
-            doc.entry(e["role"], e.get("company"), e.get("years"), e.get("points", []), x, w)
-        doc.y -= 4
-    if "projects" in secs and d.get("projects"):
-        doc.heading("Projects", x, w)
-        for p in d["projects"]:
-            doc.entry(p["name"], "", "", [p["desc"]] if p.get("desc") else [], x, w)
-        doc.y -= 4
-    if "edu" in secs and d.get("edu"):
-        doc.heading("Education", x, w)
-        for e in d["edu"]:
-            org = e.get("college", "") + (f"  |  {e['score']}" if e.get("score") else "")
-            doc.entry(e["degree"], org, e.get("years"), [], x, w)
-    if "langs" in secs and d.get("langs"):
-        doc.y -= 4
-        doc.heading("Languages", x, w)
-        doc.para("  |  ".join(d["langs"]), x, w)
-    if "personal" in secs and doc_type == "CV" and (d.get("dob") or d.get("hobbies")):
-        doc.y -= 8
-        doc.heading("Personal Details", x, w)
-        if d.get("dob"):
-            doc.para(f"Date of Birth: {d['dob']}", x, w)
-        if d.get("hobbies"):
-            doc.para("Hobbies: " + ", ".join(d["hobbies"]), x, w)
-    if doc_type == "CV":
-        doc.y -= 14
+    """RESUME: short and career-focused, in the template's own order.
+    CV: academic-first, with achievements, hobbies, personal details and a signed declaration."""
+    cv = doc_type == "CV"
+    if cv:
+        order = [s for s in ("profile", "edu", "exp", "projects", "skills") if s in secs] + ["achievements", "hobbies", "personal"]
+    else:
+        order = [s for s in secs if s in RES_TITLES]
+    T = CV_TITLES if cv else RES_TITLES
+    for s in order:
+        if s == "profile" and d.get("summary"):
+            doc.heading(T[s], x, w)
+            doc.para(d["summary"], x, w)
+            doc.y -= 12
+        elif s == "skills" and d.get("skills"):
+            doc.heading(T[s], x, w)
+            doc.para("  |  ".join(d["skills"]), x, w)
+            doc.y -= 12
+        elif s == "exp" and d.get("exp"):
+            doc.heading(T[s], x, w)
+            for e in d["exp"]:
+                doc.entry(e["role"], e.get("company"), e.get("years"), e.get("points", []), x, w)
+            doc.y -= 4
+        elif s == "projects" and d.get("projects"):
+            doc.heading(T[s], x, w)
+            for p in d["projects"]:
+                doc.entry(p["name"], "", "", [p["desc"]] if p.get("desc") else [], x, w)
+            doc.y -= 4
+        elif s == "edu" and d.get("edu"):
+            doc.heading(T[s], x, w)
+            for e in d["edu"]:
+                org = e.get("college", "") + (f"  |  {e['score']}" if e.get("score") else "")
+                doc.entry(e["degree"], org, e.get("years"), [], x, w)
+            doc.y -= 4
+        elif s == "langs" and d.get("langs"):
+            doc.heading("Languages", x, w)
+            doc.para("  |  ".join(d["langs"]), x, w)
+            doc.y -= 8
+        elif s == "achievements" and d.get("achievements"):
+            doc.heading(T[s], x, w)
+            doc.bullets(d["achievements"], x, w)
+            doc.y -= 10
+        elif s == "hobbies" and d.get("hobbies"):
+            doc.heading(T[s], x, w)
+            doc.para(", ".join(d["hobbies"]), x, w)
+            doc.y -= 12
+        elif s == "personal":
+            rows = [("Father's Name", d.get("father")), ("Date of Birth", d.get("dob")), ("Gender", d.get("gender")),
+                    ("Marital Status", d.get("marital")), ("Nationality", d.get("nationality") or "Indian"),
+                    ("Languages Known", ", ".join(d.get("langs", []))), ("Address", d.get("address"))]
+            rows = [(k, v) for k, v in rows if v]
+            doc.heading(T[s], x, w)
+            doc.kv_rows(rows, x, w)
+            doc.y -= 12
+    if cv:
+        st, c = doc.st, doc.c
+        doc.need(120)
         doc.heading("Declaration", x, w)
-        doc.para("I hereby declare that the information given above is true and correct to the best of my knowledge.", x, w)
-        doc.y -= 6
-        doc.para(d.get("name", ""), x, w, font=doc.st["tf"], size=doc.st["tsz"], color=doc.st["tc"])
+        doc.para("I hereby declare that the information given above is true and correct to the best of my knowledge and belief.", x, w)
+        doc.y -= 22
+        y = doc.y
+        doc.text(x, y - st["bsz"], f"Place: {d.get('city', '')}", st["bf"], st["bsz"], st["bc"])
+        doc.text(x, y - st["bsz"] - 20, "Date:  ____ / ____ / ________", st["bf"], st["bsz"], st["bc"])
+        c.setStrokeColor(st["rc"])
+        c.setLineWidth(0.8)
+        c.line(x + w - 140, y - 34, x + w, y - 34)
+        doc.text(x + w - 70, y - 46, clean(d.get("name", "")), st["tf"], st["bsz"], st["tc"], "c")
+        doc.text(x + w - 70, y - 58, "(Signature)", st["df"], 8, st["gc"], "c")
+        doc.y = y - 66
 
 
 def base_style(**kw):
@@ -226,6 +279,8 @@ def tpl_classic(d, doc_type):
             return
         c = doc.c
         nm = clean(d["name"])
+        if doc_type == "CV":
+            doc.text(PW / 2, PH - 30, spaced("CURRICULUM VITAE"), "SansB", 7.5, hx("#8A8A8A"), "c")
         doc.text(PW / 2, PH - 58, nm, "SerB", fit_size(nm, "SerB", 28, PW - 92), navy, "c")
         doc.text(PW / 2, PH - 78, clean(d["title"]), "Ser", 12.5, hx("#646464"), "c")
         line = "   |   ".join(contact_items(d))
@@ -280,24 +335,20 @@ def tpl_modern(d, doc_type):
             y -= 8
 
         sb_head("CONTACT")
-        items = contact_items(d)
-        if doc_type == "CV" and d.get("dob"):
-            items.append("DOB: " + d["dob"])
-        sb_items(items)
+        sb_items(contact_items(d))
         if d.get("skills"):
             sb_head("SKILLS")
             sb_items(d["skills"][:12])
-        if d.get("langs"):
+        if d.get("langs") and doc_type != "CV":
             sb_head("LANGUAGES")
             sb_items(d["langs"][:5])
-        if doc_type == "CV" and d.get("hobbies"):
-            sb_head("HOBBIES")
-            sb_items(d["hobbies"][:6])
 
     X, W_ = SBW + 28, PW - SBW - 28 - 34
     st = base_style(hf="SansB", hsz=11.5, hs="bar", ac=hx("#00AAD2"), hc=navy, top1=PH - 112, top2=PH - 46, decor=decor)
     doc = Doc(st)
     nm = clean(d["name"])
+    if doc_type == "CV":
+        doc.text(X, PH - 38, spaced("CURRICULUM VITAE"), "SansB", 7.5, hx("#8A8A8A"))
     doc.text(X, PH - 62, nm, "SansB", fit_size(nm, "SansB", 25, W_), navy)
     doc.text(X, PH - 82, clean(d["title"]).upper(), "SansB", 10.5, hx("#0096C8"))
     doc.c.setStrokeColor(hx("#D7DEEB"))
@@ -337,6 +388,8 @@ def tpl_creative(d, doc_type):
         c.circle(76, PH - 76, 35, stroke=0, fill=1)
         doc.text(76, PH - 85, initials(d["name"]), "SansB", 24, white, "c")
         nm = clean(d["name"])
+        if doc_type == "CV":
+            doc.text(137, PH - 30, spaced("CURRICULUM VITAE"), "SansB", 7.5, hx("#BFF3EC"))
         doc.text(136, PH - 62, nm, "SansB", fit_size(nm, "SansB", 26, PW - 136 - 28), white)
         doc.text(137, PH - 84, clean(d["title"]), "Sans", 12.5, hx("#D7FAF5"))
         x, y = 137, PH - 112
@@ -376,18 +429,11 @@ def tpl_creative(d, doc_type):
         if d.get("skills"):
             p_head("SKILLS")
             chips(d["skills"][:14])
-        if d.get("langs"):
+        if d.get("langs") and doc_type != "CV":
             p_head("LANGUAGES")
             for it in d["langs"][:5]:
                 doc.text(PX, py, it, "SansB", 9, hx("#283C41"))
                 py -= 16
-            py -= 14
-        if doc_type == "CV" and d.get("hobbies"):
-            p_head("HOBBIES")
-            chips(d["hobbies"][:8])
-        if doc_type == "CV" and d.get("dob"):
-            p_head("DATE OF BIRTH")
-            doc.text(PX, py, d["dob"], "Sans", 9, hx("#283C41"))
 
     st = base_style(hf="SansB", hsz=12, hs="short", ac=teal2, hc=teal, top1=PH - 178, top2=PH - 46, decor=decor)
     doc = Doc(st)
@@ -403,6 +449,8 @@ def tpl_minimal(d, doc_type):
         if page != 1:
             return
         nm = clean(d["name"])
+        if doc_type == "CV":
+            doc.text(46, PH - 34, spaced("CURRICULUM VITAE"), "SansB", 7.5, hx("#8A8A8A"))
         doc.text(46, PH - 62, nm, "SansB", fit_size(nm, "SansB", 26, PW - 92), black)
         doc.text(46, PH - 82, clean(d["title"]), "Sans", 12, hx("#6E6E6E"))
         line = "  •  ".join(contact_items(d))
@@ -441,5 +489,8 @@ SAMPLE = dict(
     edu=[dict(degree="B.Tech, Computer Science", college="University of Delhi", years="2019 - 2023", score="CGPA: 8.2"),
          dict(degree="Class XII (CBSE)", college="City Public School", years="2019", score="Score: 88%")],
     skills=["Python", "JavaScript", "HTML & CSS", "SQL", "Git & GitHub"],
-    langs=["English", "Hindi"], dob="15/08/2001", hobbies=["Cricket", "Reading", "Coding"],
+    langs=["English", "Hindi"], hobbies=["Cricket", "Reading", "Coding"],
+    achievements=["Python for Everybody Certification, Coursera (2022)", "Winner, Inter-College Hackathon 2022"],
+    father="Suresh Sharma", dob="15/08/2001", gender="Male", marital="Single", nationality="Indian",
+    address="12 Civil Lines, Prayagraj, Uttar Pradesh - 211001",
 )
